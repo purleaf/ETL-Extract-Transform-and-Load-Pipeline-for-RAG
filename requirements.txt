@@ -1,0 +1,22 @@
+# ETL Pipeline for RAG - Requirements
+
+# Core Dependencies
+pandas>=2.0.0
+numpy>=1.24.0
+
+# Document Processing
+PyMuPDF>=1.23.0
+python-docx>=1.0.0
+openpyxl>=3.1.0
+
+# Text Processing
+langchain>=0.1.0
+langchain-text-splitters>=0.0.1
+
+# Optional: Vector Store Testing
+chromadb>=0.4.0
+faiss-cpu>=1.7.4
+
+# Utilities
+tqdm>=4.65.0
+python-dotenv>=1.0.0
