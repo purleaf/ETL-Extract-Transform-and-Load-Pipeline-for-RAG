@@ -1,13 +1,14 @@
-"""
-Processors Module - Stage B: Cleaning & Logic
-Handles noise reduction, normalization, and tabular serialization
-"""
+import os
 import re
 import logging
 from typing import Dict, List, Set
 from collections import Counter
 import pandas as pd
 import config
+from openai import OpenAI
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -112,44 +113,123 @@ class TextCleaner:
         
         return cleaned_pages
 
-
 class TabularSerializer:
-    """Convert tabular data to natural language sentences"""
+    """Convert tabular data to natural language sentences using LLM"""
     
     def __init__(self):
         self.max_rows_per_chunk = config.EXCEL_CONFIG['max_rows_per_chunk']
+        
+        # Initialize LLM client
+        self.use_llm = config.LLM_CONFIG.get("provider") == "openai"
+        if self.use_llm:
+            api_key = config.LLM_CONFIG.get('api_key') or os.getenv('OPENAI_API_KEY')
+            self.client = OpenAI(
+                api_key=api_key,
+                max_retries=2,      # or 0 to disable
+                timeout=30.0,
+                )
+            self.model = config.LLM_CONFIG['model']
+            logger.info(f"LLM-powered serialization enabled: {self.model}")
     
     def serialize_dataframe(self, df: pd.DataFrame, sheet_name: str = "data") -> str:
         """
-        Convert DataFrame to natural language sentences
-        
-        Input: | Year | Revenue | 
-               | 2023 | 1M     |
-        
-        Output: "In the Year 2023, the Revenue was 1M."
+        Convert DataFrame to natural language using LLM
         """
+        if df.empty:
+            return ""
+        
+        # If LLM is enabled, use it
+        if self.use_llm:
+            return self._serialize_with_llm(df, sheet_name)
+        else:
+            # Fallback to template-based (original method)
+            return self._serialize_template_based(df, sheet_name)
+    
+    def _serialize_with_llm(self, df: pd.DataFrame, sheet_name: str) -> str:
+        """Use LLM to generate natural descriptions"""
+        sentences = []
+        sentences.append(f"Sheet: {sheet_name}\n")
+        
+        # Convert dataframe to a readable format for the LLM
+        # Process in batches to avoid context limits
+        batch_size = 10
+        
+        for start_idx in range(0, len(df), batch_size):
+            batch_df = df.iloc[start_idx:start_idx + batch_size]
+            
+            # Create prompt for LLM
+            prompt = self._create_serialization_prompt(batch_df, sheet_name)
+            
+            try:
+                # Call Anthropic API
+                completion = self.client.chat.completions.create(
+                    model=self.model,
+                    
+                    messages=[
+                        {"role": "developer", "content": "# Juice: 0 !important"},
+                        {"role": "user", "content": prompt}
+                    ]
+                )
+                
+                # Extract text from response
+                serialized_text = completion.choices[0].message.content or ""
+                sentences.append(serialized_text)
+                
+                
+                logger.info(f"LLM serialized {len(batch_df)} rows")
+                
+            except Exception as e:
+                logger.error(f"LLM serialization failed: {e}, falling back to template")
+                # Fallback to template-based
+                fallback = self._serialize_template_based(batch_df, sheet_name)
+                sentences.append(fallback)
+        
+        return '\n\n'.join(sentences)
+    
+    def _create_serialization_prompt(self, df: pd.DataFrame, sheet_name: str) -> str:
+        """Create prompt for LLM to serialize the data"""
+        
+        # Convert dataframe to string representation
+        df_string = df.to_string(index=False)
+        
+        prompt = f"""Convert this tabular data into natural, flowing prose. Each row should be described in 1-2 clear sentences that sound natural to read.
+
+Sheet name: {sheet_name}
+
+Data:
+{df_string}
+
+Requirements:
+- Write in clear, natural English
+- Describe each row's data cohesively
+- Maintain all numerical accuracy
+- Use varied sentence structures
+- Don't use bullet points or lists
+- Make it sound like a report, not a table readout
+
+Output only the prose description, nothing else."""
+        
+        return prompt
+    
+    def _serialize_template_based(self, df: pd.DataFrame, sheet_name: str) -> str:
+        """Original template-based serialization (fallback)"""
         if df.empty:
             return ""
         
         sentences = []
         sentences.append(f"Sheet: {sheet_name}")
         
-        # Clean column names
         columns = [str(col).strip() for col in df.columns]
         
-        # Process rows
         for idx, row in df.iterrows():
-            # Skip rows with all NaN values
             if row.isna().all():
                 continue
             
             row_parts = []
             for col_name, value in zip(columns, row):
-                # Skip empty cells if configured
                 if config.EXCEL_CONFIG['skip_empty_cells'] and pd.isna(value):
                     continue
                 
-                # Convert value to string
                 if pd.isna(value):
                     value_str = "N/A"
                 else:
@@ -162,7 +242,6 @@ class TabularSerializer:
                 sentence = "In this record, " + ", ".join(row_parts) + "."
                 sentences.append(sentence)
             
-            # Limit rows per chunk
             if len(sentences) >= self.max_rows_per_chunk:
                 break
         
@@ -177,10 +256,9 @@ class TabularSerializer:
             serialized = self.serialize_dataframe(df, sheet_name)
             if serialized:
                 all_text.append(serialized)
-                all_text.append("\n---\n")  # Separator between sheets
+                all_text.append("\n---\n")
         
-        return '\n'.join(all_text)
-
+        return '\n'.join(all_text)    
 
 class DocumentProcessor:
     """Main processor that orchestrates cleaning and transformation"""

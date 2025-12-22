@@ -20,3 +20,6 @@ faiss-cpu>=1.7.4
 # Utilities
 tqdm>=4.65.0
 python-dotenv>=1.0.0
+
+# LLM Integration
+openai>=2.14.0

@@ -89,3 +89,11 @@ LOGGING_CONFIG = {
     'format': '%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     'file': PROJECT_ROOT / 'pipeline.log'
 }
+
+LLM_CONFIG = {
+    'provider': 'openai',
+    'model': 'gpt-5-nano',
+    'api_key': os.getenv('OPENAI_API_KEY', ''), 
+    'temperature': 0.3,
+    'max_tokens': 500,
+}

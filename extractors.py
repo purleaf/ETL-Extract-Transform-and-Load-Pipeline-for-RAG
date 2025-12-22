@@ -55,7 +55,7 @@ class PDFExtractor(BaseExtractor):
                 'author': doc.metadata.get('author', '')
             }
             
-            for page_num, page in enumerate(doc):
+            for _, page in enumerate(doc):
                 # Get page dimensions for margin detection
                 page_rect = page.rect
                 margin = config.PDF_CONFIG['page_margin_threshold']
